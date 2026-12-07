@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Симулятор законцовок крыла</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Caveat:wght@500;700&display=swap">
+<style>
+/* VOICE everyday: a school research project turned into a working flight simulator, written by its authors
+   IDEA a pilot's flight sheet: a real 3D aircraft at cruise, instruments under it, notes in the margin in pen
+   PICTURE full-width WebGL scene, the airliner from behind with the wingtip device and its vortex spiral
+   COLOUR white paper, black ink, "remove before flight" red for the wingtip, ballpoint blue for handwritten notes
+   TYPE Onest for everything printed, Caveat for the notes
+   LAYOUT laptop: title and note, then the scene across the full width with instruments under it, controls and result below; phone: same order stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121416);--ink:light-dark(#15181b,#eceef0);--muted:light-dark(#5b636b,#a3abb3);--line:light-dark(#e2e5e8,#2a2f34);--soft:light-dark(#f4f5f6,#1a1d20);--red:light-dark(#d7262d,#ff5a5f);--pen:light-dark(#2747a8,#8ea8ff);--base:light-dark(#a7b0b8,#5d6770)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Onest,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;letter-spacing:-.02em;text-wrap:balance;margin:0;font-weight:700}
+h1{font-size:clamp(32px,4.4vw,52px)}
+h2{font-size:clamp(26px,3vw,38px)}
+h3{font-size:19px;font-weight:600;letter-spacing:-.01em}
+p{margin:0}
+a{color:inherit}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+.pen{font-family:Caveat,"Segoe Print",cursive;color:var(--pen);font-size:23px;line-height:1.15;font-weight:500}
+header.bar{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between;padding-block:14px;border-bottom:1px solid var(--line)}
+.logo{font-weight:700;font-size:18px;text-decoration:none;display:flex;gap:8px;align-items:center}
+.logo i{display:inline-block;width:22px;height:8px;background:var(--red);border-radius:1px;transform:skewX(-20deg)}
+.bar ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 20px;font-size:15px}
+.bar ul a{text-decoration:none;color:var(--muted)}
+.bar ul a:hover{color:var(--ink)}
+.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,22em);gap:12px 40px;align-items:end;padding-top:28px;padding-bottom:20px}
+.head p.lead{margin-top:12px;max-width:60ch;color:var(--muted);font-size:17px}
+.head .pen{transform:rotate(-2deg);padding-bottom:6px}
+.head .pen svg{display:block;width:70px;height:34px;margin-top:4px;margin-left:30px}
+.stage{position:relative;height:min(64vh,600px);min-height:380px;background:#9ec7de;border-radius:6px;overflow:hidden;touch-action:pan-y;cursor:grab}
+.stage:active{cursor:grabbing}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.views{position:absolute;top:12px;right:12px;display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;max-width:70%}
+.views button{font:inherit;font-size:14px;background:rgba(12,18,24,.55);color:#fff;border:0;border-radius:4px;padding:0 10px;min-height:36px;cursor:pointer}
+.views button[aria-pressed=true]{background:#fff;color:#15181b}
+.views button:focus-visible,.seg button:focus-visible,.btn:focus-visible,select:focus-visible,input:focus-visible,.pick:focus-visible,.chk input:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.trip{position:absolute;top:12px;left:12px;background:rgba(12,18,24,.55);color:#fff;border-radius:4px;padding:8px 12px;font-size:14px;width:min(320px,calc(100% - 24px))}
+.trip b{font-weight:600}
+.warp{font-size:13px;opacity:.85;margin-top:5px}
+.gear{display:block;font-size:13px;color:#a3abb3;margin-top:2px}
+.liv{font-size:14px;color:var(--muted);margin:0}
+.sw{display:inline-flex;vertical-align:-2px;border:1px solid var(--line);border-radius:3px;overflow:hidden;margin-right:6px}
+.sw i{display:block;width:12px;height:14px}
+.trip .tl{height:3px;background:rgba(255,255,255,.3);margin-top:7px;position:relative}
+.trip .tl i{position:absolute;left:0;top:0;bottom:0;background:#fff}
+[hidden]{display:none!important}
+.cockpit{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.nogl{position:absolute;inset:0;display:grid;place-items:center;color:#15181b;padding:20px;text-align:center}
+.inst{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:#15181b;color:#fff;border-radius:0 0 6px 6px;margin-top:-6px;padding-top:6px}
+.inst div{padding:10px 14px;border-left:1px solid #2c3137}
+.inst div:first-child{border-left:0}
+.inst span{display:block;font-size:13px;color:#a3abb3}
+.inst b{font-size:clamp(17px,1.7vw,22px);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.inst small{font-size:13px;color:#a3abb3;font-weight:400}
+.ctl{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:18px 28px;padding-block:22px;border-bottom:1px solid var(--line)}
+.lab{font-size:14px;color:var(--muted);margin-bottom:6px;font-weight:500;display:block}
+.seg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:0;border-left:1px solid var(--line);min-height:56px;padding:4px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.seg button:first-child{border-left:0}
+.seg button svg{width:44px;height:18px}
+.seg button[aria-pressed=true]{background:var(--soft);box-shadow:inset 0 -3px 0 var(--red);font-weight:600}
+select,input[type=number]{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:44px;width:100%}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stackf{display:flex;flex-direction:column;gap:12px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{font:inherit;font-weight:600;font-size:15px;border-radius:6px;min-height:44px;padding:0 18px;cursor:pointer;border:1px solid var(--ink);background:var(--bg);color:var(--ink)}
+.btn.go{background:var(--ink);color:var(--bg)}
+.chk{display:flex;gap:8px;align-items:center;font-size:15px;min-height:44px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--red)}
+.warn{font-size:14px;border-left:3px solid var(--red);padding:4px 10px;margin-top:4px}
+.out{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px 40px;padding-block:24px 8px;align-items:start}
+.big{font-size:clamp(40px,5vw,64px);font-weight:700;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.big small{font-size:.42em;font-weight:600;letter-spacing:0}
+.out .k{font-size:15px;color:var(--muted);margin-bottom:6px}
+.out p.sum{margin-top:12px;max-width:56ch}
+.rows{display:flex;flex-direction:column;gap:12px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:15px}
+.row .t{grid-column:1/-1;height:12px;background:var(--soft);border-radius:2px;overflow:hidden}
+.row .t i{display:block;height:100%;background:var(--base)}
+.row.me .t i{background:var(--red)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.yr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
+.yr b{display:block;font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.yr span{font-size:13px;color:var(--muted)}
+.fine{font-size:13px;color:var(--muted);max-width:90ch;margin-top:14px}
+section{border-top:1px solid var(--line)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px 48px;align-items:start}
+.txt p{margin-top:12px;max-width:62ch}
+.txt h2+p{margin-top:16px}
+.dg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.dg figure{margin:0}
+.dg svg{width:100%;height:auto;display:block;background:var(--soft);border-radius:6px}
+.dg svg text{font:14px Onest,sans-serif;fill:var(--ink)}
+.dg figcaption{font-size:15px;font-weight:600;margin-top:8px}
+.tw{overflow-x:auto;margin-top:22px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-weight:600;color:var(--muted);font-size:14px;white-space:nowrap}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.on td{background:var(--soft)}
+td svg{width:90px;height:30px;display:block}
+.best td:first-child{position:relative}
+.note-row{display:flex;justify-content:flex-end;margin-top:8px}
+.note-row .pen{transform:rotate(-1.5deg)}
+.pick{font:inherit;font-weight:600;color:var(--ink);background:none;border:0;padding:6px 0;min-height:36px;cursor:pointer;white-space:nowrap;text-decoration:underline;text-decoration-color:var(--red);text-decoration-thickness:2px;text-underline-offset:4px;text-align:left}
+.olead{margin-top:14px;max-width:76ch;color:var(--muted)}
+.omuted{color:var(--muted);font-size:15px;margin-top:8px;max-width:60ch}
+.ograph{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 40px;margin-top:24px;align-items:start}
+.fig2{position:relative;height:330px;margin-top:12px}
+.fig2 svg{position:absolute;inset:0;width:100%;height:100%}
+.fig2 text,.dwg text{font:13px Onest,sans-serif;fill:var(--ink)}
+.dwgs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.dwg h3{font-size:16px;margin-bottom:6px}
+.dwg svg{width:100%;height:auto;display:block;background:var(--soft);border-radius:6px}
+.dwg dl{margin:8px 0 0;display:grid;grid-template-columns:auto auto;gap:2px 10px;font-size:14px}
+.dwg dt{color:var(--muted)}
+.dwg dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;margin-top:20px}
+.fl div{padding-block:16px;border-top:1px solid var(--line)}
+.fl code{display:block;font:600 19px/1.4 Onest,sans-serif;margin:6px 0;overflow-wrap:anywhere}
+.fl p{color:var(--muted);font-size:15px;max-width:52ch}
+.who{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:20px}
+.who p{color:var(--muted);font-size:15px;margin-top:6px}
+footer{background:#15181b;color:#e6e8ea}
+footer .in{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px 48px}
+footer p{font-size:15px;color:#b9c0c6;margin-top:10px;max-width:60ch}
+footer h2,footer h3{color:#fff}
+footer .pen{color:#9fb4ff}
+@media(max-width:900px){.ctl{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ctl .tipc{grid-column:1/-1}.inst{grid-template-columns:repeat(3,minmax(0,1fr))}.inst div:nth-child(4){border-left:0}.inst div:nth-child(n+4){border-top:1px solid #2c3137}}
+@media(max-width:900px){.ograph{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.dwgs{grid-template-columns:minmax(0,1fr)}.head,.ctl,.out,.two,.dg,.fl,.who,footer .in{grid-template-columns:minmax(0,1fr)}.stage{height:54vh;min-height:320px}.views{top:auto;bottom:10px;right:10px;max-width:calc(100% - 20px)}.views button{font-size:13px;padding:0 8px}.inst{grid-template-columns:repeat(2,minmax(0,1fr))}.inst div:nth-child(odd){border-left:0}.inst div:nth-child(n+3){border-top:1px solid #2c3137}.seg button{font-size:13px}.seg button svg{width:36px}.yr b{font-size:18px}.head .pen svg{display:none}table{font-size:14px}th,td{padding:8px 6px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--muted);text-align:left}.stack td.n{white-space:normal}}
+</style>
+</head>
+<body>
+<div class="band" style="padding-block:0">
+<div class="in">
+<header class="bar">
+  <a class="logo" href="#top"><i></i>Законцовка</a>
+  <ul><li><a href="#why">Откуда вихрь</a></li><li><a href="#tips">Четыре законцовки</a></li><li><a href="#opt">Новая законцовка</a></li><li><a href="#fleet">Самолёты</a></li><li><a href="#math">Расчёт</a></li><li><a href="#about">О проекте</a></li></ul>
+</header>
+<div class="head" id="top">
+  <div>
+    <h1>Симулятор законцовок крыла</h1>
+    <p class="lead">Полный рейс: разбег, взлёт, набор высоты над горами и степью, крейсерский полёт, снижение и посадка на полосу. Поставьте на крыло законцовку и посмотрите, как слабеет вихрь на конце крыла и сколько топлива это сбережёт.</p>
+  </div>
+  <div class="pen">Самолёт можно крутить мышкой или пальцем. Вид «У законцовки» показывает вихрь ближе всего
+    <svg viewBox="0 0 70 34" aria-hidden="true"><path d="M4 4 C 20 30, 44 30, 64 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M56 16 L65 22 L55 27" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
+</div>
+<div class="stage" id="stage">
+  <canvas id="gl" aria-label="Трёхмерная модель самолёта в полёте, на концах крыла видны вихри"></canvas>
+  <div class="trip"><b id="tRoute">Астана → Алматы</b> <span id="tLeft"></span><div class="tl"><i id="tBar"></i></div><div class="warp" id="tWarp"></div></div>
+  <svg class="cockpit" id="cockpit" viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true" hidden><path d="M0 60 L0 47 Q50 41 100 47 L100 60 Z" fill="#1a1d20"/><path d="M0 0 L7 0 L15 45.5 L0 47.5 Z M100 0 L93 0 L85 45.5 L100 47.5 Z" fill="#23272b"/><path d="M49.3 0 L50.7 0 L50.4 42.3 L49.6 42.3 Z" fill="#23272b"/><path d="M20 52 h12 v5 h-12z M68 52 h12 v5 h-12z" fill="#0f2a1e"/></svg>
+  <div class="views" id="views" role="group" aria-label="Ракурс камеры"></div>
+</div>
+<div class="inst">
+  <div><span>Этап</span><b id="iPh">Разбег</b><small id="iGear" class="gear"></small></div>
+  <div><span>Высота</span><b id="iAlt">11 300 м</b> <small id="iFL">FL370</small></div>
+  <div><span>Скорость</span><b id="iSpd">830</b> <small>км/ч</small></div>
+  <div><span>Расход сейчас</span><b id="iFF">2 200</b> <small>кг/ч</small></div>
+  <div><span>Топливо на борту</span><b id="iFob">5 200</b> <small>кг</small></div>
+  <div><span>В пути</span><b id="iTime">0:42</b></div>
+</div>
+<div class="ctl">
+  <div class="tipc"><span class="lab">Законцовка на крыле</span><div class="seg" id="seg" role="group" aria-label="Законцовка"></div>
+    <label class="chk" for="cmpm"><input type="checkbox" id="cmpm"> Сравнить в полёте: левое крыло оставить обычным</label></div>
+  <div class="stackf">
+    <label for="plane"><span class="lab">Самолёт</span><select id="plane"></select></label>
+    <label for="route"><span class="lab">Маршрут</span><select id="route"></select></label>
+    <p class="warn" id="warn" hidden></p>
+  </div>
+  <div class="stackf">
+    <div class="pair">
+      <label for="per"><span class="lab">Рейсов в год</span><input id="per" type="number" min="1" step="50" value="1200"></label>
+      <label for="price"><span class="lab">Топливо, $ за т</span><input id="price" type="number" min="1" step="10" value="750"></label>
+    </div>
+    <label for="spd"><span class="lab">Длительность полёта на экране</span><select id="spd"><option value="60">Быстро, 1 минута</option><option value="120" selected>Обычно, 2 минуты</option><option value="300">Подробно, 5 минут</option></select></label>
+    <p class="liv" id="livName"></p>
+    <div class="btns"><button class="btn go" id="go" type="button">Пауза</button><button class="btn" id="reset" type="button">Сначала</button></div>
+  </div>
+</div>
+<div class="out">
+  <div>
+    <div class="k">Законцовка сберегла с начала рейса</div>
+    <div class="big" id="saved">0 <small>кг</small></div>
+    <p class="sum" id="sum"></p>
+  </div>
+  <div class="rows">
+    <div class="row"><span>Сожжено с обычным крылом</span><span class="num" id="fb">0 кг</span><div class="t"><i id="bb"></i></div></div>
+    <div class="row me"><span id="meLab">С законцовкой</span><span class="num" id="fm">0 кг</span><div class="t"><i id="bm"></i></div></div>
+    <div class="yr">
+      <div><b id="y1">0 т</b><span>топлива за год</span></div>
+      <div><b id="y2">$0</b><span>денег за год</span></div>
+      <div><b id="y3">0 т</b><span>меньше CO₂ за год</span></div>
+    </div>
+  </div>
+</div>
+<p class="fine">Экономия считается только на крейсерском участке, как в нашем исследовании. Разбег, набор высоты, снижение и посадка одинаковы для обоих крыльев. На взлёте и посадке время ускорено в несколько раз, в крейсерском полёте сильнее. Окраски самолётов придуманы для симулятора и не повторяют ни одну авиакомпанию. Ландшафт тоже вымышленный. Расход, скорости и дальность самолётов примерные, по открытым данным производителей; расстояния взяты по прямой между аэропортами. Вихрь на экране нарисован для наглядности, его сила подобрана по приросту качества, а не рассчитана.</p>
+</div>
+</div>
+
+<section class="band" id="why">
+<div class="in two">
+  <div class="txt">
+    <h2>Вихрь на конце крыла съедает топливо</h2>
+    <p>Под крылом давление выше, чем над ним. На самом конце воздух перетекает снизу вверх и закручивается в спираль, которая тянется за самолётом на несколько километров. Именно её видно в симуляторе за концами крыла.</p>
+    <p>На земле вихря нет: подъёмная сила появляется только в воздухе, поэтому в симуляторе спираль начинается сразу после отрыва. Энергия на раскрутку этой спирали берётся от двигателей. Это индуктивное сопротивление, и на крейсерской скорости оно составляет заметную долю всего сопротивления самолёта.</p>
+    <p>Законцовка мешает воздуху перетекать через край. Вихрь слабеет, аэродинамическое качество K растёт, и для того же полёта нужно меньше тяги. Но она же нагружает корень крыла, конструкцию приходится усиливать, а это лишние килограммы. Поэтому в работе мы сравнивали, у какой формы выигрыш дороже всего обходится по массе.</p>
+  </div>
+  <div class="dg">
+    <figure>
+      <svg viewBox="0 0 260 190" role="img" aria-label="Воздух перетекает через конец обычного крыла и образует сильный вихрь">
+        <rect x="10" y="96" width="170" height="9" rx="4" fill="var(--base)"/>
+        <text x="16" y="84">давление ниже</text>
+        <text x="16" y="128">давление выше</text>
+        <path d="M150 124 Q205 128 200 96 Q196 66 168 74" fill="none" stroke="var(--pen)" stroke-width="2.6"/>
+        <path d="M172 67 L165 75 L175 79" fill="none" stroke="var(--pen)" stroke-width="2.6" stroke-linecap="round"/>
+        <g fill="none" stroke="var(--pen)" stroke-width="2.2"><circle cx="222" cy="148" r="9"/><circle cx="222" cy="148" r="19"/><circle cx="222" cy="148" r="29"/></g>
+      </svg>
+      <figcaption>Обычное крыло: сильный вихрь</figcaption>
+    </figure>
+    <figure>
+      <svg viewBox="0 0 260 190" role="img" aria-label="Параболическая законцовка загнута вверх, вихрь слабее">
+        <path d="M10 100 L168 100 Q204 98 220 40" fill="none" stroke="var(--red)" stroke-width="9" stroke-linecap="round"/>
+        <path d="M10 100 L168 100" fill="none" stroke="var(--base)" stroke-width="9" stroke-linecap="round"/>
+        <text x="16" y="84">давление ниже</text>
+        <text x="16" y="128">давление выше</text>
+        <path d="M204 116 Q236 112 234 82" fill="none" stroke="var(--pen)" stroke-width="2.2"/>
+        <g fill="none" stroke="var(--pen)" stroke-width="2"><circle cx="232" cy="150" r="7"/><circle cx="232" cy="150" r="14"/></g>
+      </svg>
+      <figcaption>С параболической законцовкой: вихрь слабее</figcaption>
+    </figure>
+  </div>
+</div>
+</section>
+
+<section class="band" id="tips">
+<div class="in">
+  <h2>Параболическая законцовка снижает тягу сильнее остальных</h2>
+  <p style="margin-top:14px;max-width:70ch;color:var(--muted)">Все четыре варианта крыла DLR-F4 посчитаны в одинаковых условиях: M = 0,6, высота 11 км, углы атаки от 0° до 4°, одна и та же площадь и размах законцовки.</p>
+  <div class="tw"><table class="stack">
+    <thead><tr><th>Законцовка</th><th>Форма</th><th class="n">σmax, МПа</th><th class="n">Δm₀, кг</th><th class="n">ΔK</th><th class="n">Весовой экв., кг/ед.</th><th class="n">Тяга</th></tr></thead>
+    <tbody id="tipRows"></tbody>
+  </table></div>
+  <div class="note-row"><span class="pen">меньше всего кг на единицу качества, поэтому выбрали её ↑</span></div>
+</div>
+</section>
+
+<section class="band" id="opt">
+<div class="in">
+  <h2>Новая законцовка для A320 и Boeing 737</h2>
+  <p class="olead">Мы подобрали параметр a в формуле Y = a·z² своим расчётом методом вихревой решётки. Законцовка во всех вариантах одной длины (2,5 м по дуге, как у шарклета A320). Θ здесь — угол наклона законцовки в самой верхней точке: кривая начинается горизонтально и постепенно загибается вверх. Вертикальная законцовка (90° по всей длине) в этом расчёте самая слабая.</p>
+  <div class="ograph">
+    <div>
+      <h3>Чем площе законцовка, тем больше выигрыш, но размах ограничен</h3>
+      <p class="omuted">Если бы размах был не ограничен, лучше всего было бы просто удлинить крыло. Но A320 и 737 должны помещаться на стоянку аэропорта кода C шириной 36 м, поэтому законцовка может выйти вбок не больше чем на 0,95 м у A320 и 0,84 м у 737. Оптимум — занять весь разрешённый размах, а остальную длину загнуть вверх.</p>
+      <div class="fig2"><svg id="optChart" role="img" aria-label="Снижение потребной тяги в зависимости от угла загиба законцовки"></svg></div>
+    </div>
+    <div class="dwgs" id="dwgs"></div>
+  </div>
+  <div class="tw"><table class="stack">
+    <thead><tr><th>Форма законцовки (размах не больше 36 м, M = 0,78, H = 11 км)</th><th class="n">A320</th><th class="n">Boeing 737-800</th></tr></thead>
+    <tbody>
+      <tr class="on"><td><b>Парабола, занимает весь разрешённый размах</b></td><td class="n">−3,27%</td><td class="n">−3,14%</td></tr>
+      <tr><td>Прямая законцовка под лучшим углом (68° у A320, 71° у 737)</td><td class="n">−3,07%</td><td class="n">−2,97%</td></tr>
+      <tr><td>Вертикальная, 90°</td><td class="n">−1,99%</td><td class="n">−2,03%</td></tr>
+    </tbody>
+  </table></div>
+  <p class="fine">Цифры этой таблицы получены другим методом, чем таблица выше (вихревая решётка, учтены индуктивное сопротивление, трение законцовки, усиление крыла и сжимаемость при M = 0,78), поэтому сравнивать их нужно только между собой. Метод не учитывает волновое сопротивление и скачки уплотнения. Профиль законцовки взят симметричный, для реального изделия его нужно подобрать заново и проверить прочность крепления. Файлы 3D-модели в форматах STL и OBJ и чертежи приложены к работе.</p>
+</div>
+</section>
+
+<section class="band" id="fleet">
+<div class="in">
+  <h2>16 самолётов, у каждого свои пропорции и окраска</h2>
+  <p style="margin-top:14px;max-width:72ch;color:var(--muted)">В модели учтены размах, стреловидность и сужение крыла, ширина фюзеляжа, число и диаметр двигателей, высота киля и то, как крыло выгибается в полёте. У Boeing 787 изгиб доходит до нескольких метров, у A380 четыре двигателя и высокий двухпалубный фюзеляж. У Boeing 737 сплюснутые снизу мотогондолы, у 747 горб верхней палубы, у A350 и A220 тёмная маска вокруг кабины. Шасси тоже разные: у узких самолётов по два колеса на стойке, у 777 тележки на шесть колёс, у A380 четыре основные стойки. Нажмите на название, чтобы пересесть на этот самолёт.</p>
+  <div class="tw"><table class="stack">
+    <thead><tr><th>Модель</th><th>Окраска в симуляторе</th><th class="n">Размах</th><th class="n">Длина</th><th class="n">Стреловидность</th><th class="n">Взлётная масса</th><th class="n">Кресел</th><th>Двигатели</th><th class="n">Расход</th><th class="n">Дальность</th><th>Законцовка у оригинала</th></tr></thead>
+    <tbody id="fleetRows"></tbody>
+  </table></div>
+</div>
+</section>
+
+<section class="band" id="math">
+<div class="in">
+  <h2>Как считает симулятор</h2>
+  <div class="fl">
+    <div><h3>Потребная тяга</h3><code>P = m₀ · g / K</code><p>Чем выше аэродинамическое качество K, тем меньше тяги нужно, чтобы держать самолёт массой m₀ в горизонтальном полёте. Тяга на крейсерском режиме пропорциональна расходу топлива.</p></div>
+    <div><h3>Форма законцовки</h3><code>Y(z) = a · z²</code><p>Параболическая законцовка задаётся одним параметром a. В 3D-модели она строится по этой же формуле.</p></div>
+    <div><h3>Момент в корне крыла</h3><code>ΔM = F · sin γ · (L_кр + L_зак/2 · sin γ)</code><p>Законцовка с углом развала γ добавляет изгибающий момент в корне. Отсюда растут напряжения σmax.</p></div>
+    <div><h3>Цена по массе</h3><code>Δm₀ = (∂m₀/∂σ) · Δσ + m_доп,   Э = Δm₀ / ΔK</code><p>Весовой эквивалент Э показывает, сколько килограммов стоит единица прироста качества.</p></div>
+    <div><h3>Профиль полёта</h3><code>разбег ≈ 30 с · набор ≈ 22 мин · крейсер · снижение ≈ 28 мин · заход ≈ 2 мин</code><p>На взлётном режиме расход примерно в 2,4 раза выше крейсерского, на наборе в 1,7 раза, на снижении около трети. Заход идёт по глиссаде 3°. Экономия от законцовки учитывается только в крейсерском полёте.</p></div>
+    <div><h3>Годовой эффект</h3><code>ΔF = F_крейсер · |ΔP| · N,   CO₂ = 3,16 · ΔF</code><p>N — число рейсов в год. Тонна сожжённого керосина даёт 3,16 т CO₂ (норматив ICAO).</p></div>
+  </div>
+</div>
+</section>
+
+<section class="band">
+<div class="in">
+  <h2>Где пригодится</h2>
+  <div class="who">
+    <div><h3>На уроке физики</h3><p>Видно, что такое индуктивное сопротивление и откуда у самолётов загнутые концы крыльев. Можно сравнить крылья прямо в полёте.</p></div>
+    <div><h3>Авиамоделистам</h3><p>Прежде чем печатать законцовку на 3D-принтере для модели или дрона, можно прикинуть, какая форма даёт больше.</p></div>
+    <div><h3>Для своих исследований</h3><p>Пример того, как расчёты из научной работы превращаются в понятный инструмент с цифрами топлива и CO₂.</p></div>
+  </div>
+</div>
+</section>
+
+<footer class="band" id="about">
+<div class="in">
+  <div>
+    <h2>О проекте</h2>
+    <p>«Повышение топливной эффективности воздушных судов методами 3D-моделирования и оптимизации аэродинамических качеств планера самолёта».</p>
+    <p>Мешитбай Айбар и Конакбай Асаин, 10 класс, КГУ «Школа-интернат-лицей «Білім-Инновация» для одарённых юношей города Астана». Научный руководитель: Тілек Мәсәлім.</p>
+  </div>
+  <div>
+    <h3>Откуда цифры</h3>
+    <p>Результаты для законцовок получены на модели крыла DLR-F4 и адаптированы по данным Гуереша и Попова (Труды МАИ, №100, 2018). Перенос на настоящие самолёты в симуляторе даёт оценку, а не точный расход.</p>
+    <p class="pen" style="margin-top:14px">Астана, 2026</p>
+  </div>
+</div>
+</footer>
+
+<script>
+new MutationObserver(()=>{for(const c of document.querySelectorAll(".stack td:not([data-l])")){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest("table").rows[0].cells[i]?.textContent||""}}).observe(document,{childList:true,subtree:true});
+{
+/*DATA*/
+/*APP2*/
+}
+</script>
+</body>
+</html>
